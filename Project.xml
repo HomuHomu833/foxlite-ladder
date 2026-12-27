@@ -15,4 +15,5 @@
 	<haxedef name="FLX_NO_FOCUS_LOST_SCREEN" />
 	<haxedef name="FLX_NO_SOUND_TRAY" />
 	<haxeflag name="--dce" value="full" />
+	<certificate path="keystore/dummy.keystore" alias="unknown" password="unknown" alias-password="unknown" if="android" unless="debug" />
 </project>

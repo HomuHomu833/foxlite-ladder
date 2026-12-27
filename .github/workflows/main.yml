@@ -1,0 +1,164 @@
+name: Main
+
+on: workflow_dispatch
+
+jobs:
+  Build:
+    name: ${{ matrix.name }}
+    uses: ./.github/workflows/build.yml
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows i686
+            os: windows-2025
+            buildArgs: "windows -32 -D HXCPP_M32"
+            artifactName: windowsBuild-i686
+            artifactPath: export\windows\bin\*
+          - name: Windows x86_64
+            os: windows-2025
+            buildArgs: "windows -64 -D HXCPP_M64"
+            artifactName: windowsBuild-x86_64
+            artifactPath: export\windows\bin\*
+          - name: Windows ARM64
+            os: windows-2025
+            buildArgs: "windows -arm64 -D HXCPP_ARM64"
+            artifactName: windowsBuild-arm64
+            artifactPath: export\windows\bin\*
+          - name: Linux i686
+            os: ubuntu-22.04
+            buildArgs: "linux -32 -D HXCPP_M32"
+            artifactName: linuxBuild-i686
+            artifactPath: export/linux/bin/*
+          - name: Linux x86_64
+            os: ubuntu-22.04
+            buildArgs: "linux -64 -D HXCPP_M64"
+            artifactName: linuxBuild-x86_64
+            artifactPath: export/linux/bin/*
+          - name: Linux ARMV7
+            os: ubuntu-22.04-arm
+            buildArgs: "linux -armv7 -D HXCPP_ARMV7"
+            artifactName: linuxBuild-armv7
+            artifactPath: export/linux/bin/*
+          - name: Linux ARM64
+            os: ubuntu-22.04-arm
+            buildArgs: "linux -arm64 -D HXCPP_ARM64"
+            artifactName: linuxBuild-arm64
+            artifactPath: export/linux/bin/*
+          - name: Android
+            os: macos-26
+            buildArgs: "android -ONLY_ARM64"
+            artifactName: androidBuild
+            artifactPath: "export/android/bin/app/build/outputs/apk/release/*.apk"
+          - name: iOS
+            os: xcode-27
+            buildArgs: "ios -nosign"
+            artifactName: iOSBuild
+            artifactPath: "export/ios/build/Release-iphoneos/*.ipa"
+          - name: iOS (Simulator)
+            os: xcode-27
+            buildArgs: "ios -simulator -nosign"
+            artifactName: iOSSimulatorBuild
+            artifactPath: "export/ios/build/Release-iphonesimulator/*.ipa"
+    with:
+      name: ${{ matrix.name }}
+      os: ${{ matrix.os }}
+      buildArgs: ${{ matrix.buildArgs }}
+      artifactName: ${{ matrix.artifactName }}
+      artifactPath: ${{ matrix.artifactPath }}
+
+  Build-Emscripten:
+    name: Build (Emscripten)
+    uses: ./.github/workflows/build.yml
+    with:
+      name: Emscripten
+      os: xcode-27
+      buildArgs: "webassembly"
+      artifactName: EmscriptenBuild
+      artifactPath: export/webassembly/bin
+
+  Deploy-Emscripten:
+    name: Deploy (Emscripten)
+    needs: Build-Emscripten
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build
+        uses: actions/download-artifact@main
+        with:
+          name: EmscriptenBuild
+          path: web
+
+      - name: Push to the wasm branch
+        working-directory: web
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          touch .nojekyll
+          git init -q -b wasm
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Deploy $GITHUB_SHA"
+          git push -f "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" wasm
+
+  Build-macOS-x86_64:
+    name: Build (macOS x86_64)
+    uses: ./.github/workflows/build.yml
+    with:
+      name: macOS x86_64
+      os: xcode-27
+      buildArgs: "mac -64 -D HXCPP_M64"
+      artifactName: macOSBuild-x86_64
+      artifactPath: export/macos/bin/*
+
+  Build-macOS-ARM64:
+    name: Build (macOS ARM64)
+    uses: ./.github/workflows/build.yml
+    with:
+      name: macOS ARM64
+      os: xcode-27
+      buildArgs: "mac -arm64 -D HXCPP_ARM64"
+      artifactName: macOSBuild-arm64
+      artifactPath: export/macos/bin/*
+
+  macOS-universal:
+    name: macOS Universal
+    runs-on: xcode-27
+    needs:
+      - Build-macOS-x86_64
+      - Build-macOS-ARM64
+    steps:
+      - name: Download x86_64 build
+        uses: actions/download-artifact@main
+        with:
+          name: macOSBuild-x86_64
+          path: intel
+
+      - name: Download ARM64 build
+        uses: actions/download-artifact@main
+        with:
+          name: macOSBuild-arm64
+          path: arm
+
+      - name: Remove ARM64 and x86_64 artifacts
+        uses: geekyeggo/delete-artifact@main
+        with:
+          name: macOSBuild-*
+
+      - name: Create Universal App Bundle
+        shell: bash
+        run: |
+          BIN="Ladder.app/Contents/MacOS"
+          INTEL="intel/Ladder.app/Contents/MacOS"
+          ARM="arm/Ladder.app/Contents/MacOS"
+          cp -R intel/Ladder.app Ladder.app
+          lipo -create "$INTEL/Ladder" "$ARM/Ladder" -output "$BIN/Ladder"
+          lipo -create "$INTEL/lime.ndll" "$ARM/lime.ndll" -output "$BIN/lime.ndll"
+
+      - name: Upload Universal macOS bundle
+        uses: actions/upload-artifact@main
+        with:
+          name: macOSBuild-Universal
+          path: Ladder.app

@@ -1,29 +1,36 @@
 name: Build
 
 on:
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      name:
+        required: true
+        type: string
+      os:
+        required: true
+        type: string
+      buildArgs:
+        required: true
+        type: string
+      artifactName:
+        required: true
+        type: string
+      artifactPath:
+        required: true
+        type: string
 
 env:
   HAXE_VERSION: 4.3.7
+  EMSDK_VERSION: 7.0.1
+  NDK_TAG: "r30"
+  NDK_VERSION: ""
+  SDK_VERSION: "37.0.0"
+  PROJECT_NAME: Ladder
 
 jobs:
   build:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Windows
-            os: windows-2025
-            target: windows
-            rebuild: -64 -release -nocffi -D HXCPP_OPTIMIZE_LINK
-            build: -64 -D HXCPP_M64
-          - name: Linux
-            os: ubuntu-22.04
-            target: linux
-            rebuild: -64 -release -D HXCPP_M64 -D HXCPP_LTO_THIN
-            build: -64 -D HXCPP_M64
+    name: Build
+    runs-on: ${{ inputs.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@main
@@ -34,17 +41,27 @@ jobs:
           haxe-version: ${{ env.HAXE_VERSION }}
 
       - name: Install Dependencies for Linux
-        if: ${{ runner.os == 'Linux' }}
+        if: ${{ startsWith(inputs.name, 'Linux') }}
+        shell: bash
         run: |
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
           echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-23 main" | sudo tee /etc/apt/sources.list.d/llvm.list
-          sudo apt update
-          sudo apt install -y clang-23 lld-23 gcc-12 g++-12 libdrm-dev libgl1-mesa-dev libglu1-mesa-dev libpulse-dev libasound2-dev libx11-dev libxext-dev libxi-dev libxrandr-dev libxinerama-dev libpng-dev libturbojpeg-dev libuv1-dev libvorbis-dev libdbus-1-dev libpipewire-0.3-dev libxcursor-dev libxss-dev libudev-dev libwayland-dev libxkbcommon-dev libegl1-mesa-dev libgles2-mesa-dev libdecor-0-dev libjack-dev
-          {
-            echo "CC=clang-23"
-            echo "CXX=clang++-23"
-            echo "HXCPP_USE_LD=lld-23"
-          } >> "$GITHUB_ENV"
+          case "${{ inputs.name }}" in
+            "Linux i686")
+              sudo dpkg --add-architecture i386
+              sudo apt update
+              sudo apt install -y clang-23 lld-23 gcc-12-i686-linux-gnu g++-12-i686-linux-gnu libstdc++-12-dev-i386-cross libdrm-dev:i386 libgl1-mesa-dev:i386 libglu1-mesa-dev:i386 libpulse-dev:i386 libasound2-dev:i386 libx11-dev:i386 libxext-dev:i386 libxi-dev:i386 libxrandr-dev:i386 libxinerama-dev:i386 libpng-dev:i386 libturbojpeg-dev:i386 libuv1-dev:i386 libvorbis-dev:i386 libdbus-1-dev:i386 libpipewire-0.3-dev:i386 libxcursor-dev:i386 libxss-dev:i386 libudev-dev:i386 libwayland-dev:i386 libxkbcommon-dev:i386 libegl1-mesa-dev:i386 libgles2-mesa-dev:i386 libdecor-0-dev libjack-dev
+              ;;
+            "Linux ARMV7")
+              sudo dpkg --add-architecture armhf
+              sudo apt update
+              sudo apt install -y clang-23 lld-23 gcc-12-arm-linux-gnueabihf g++-12-arm-linux-gnueabihf libstdc++-12-dev-armhf-cross libdrm-dev:armhf libgl1-mesa-dev:armhf libglu1-mesa-dev:armhf libpulse-dev:armhf libasound2-dev:armhf libx11-dev:armhf libxext-dev:armhf libxi-dev:armhf libxrandr-dev:armhf libxinerama-dev:armhf libpng-dev:armhf libturbojpeg-dev:armhf libuv1-dev:armhf libvorbis-dev:armhf libdbus-1-dev:armhf libpipewire-0.3-dev:armhf libxcursor-dev:armhf libxss-dev:armhf libudev-dev:armhf libwayland-dev:armhf libxkbcommon-dev:armhf libegl1-mesa-dev:armhf libgles2-mesa-dev:armhf libdecor-0-dev libjack-dev
+              ;;
+            "Linux x86_64"|"Linux ARM64")
+              sudo apt update
+              sudo apt install -y clang-23 lld-23 gcc-12 g++-12 libdrm-dev libgl1-mesa-dev libglu1-mesa-dev libpulse-dev libasound2-dev libx11-dev libxext-dev libxi-dev libxrandr-dev libxinerama-dev libpng-dev libturbojpeg-dev libuv1-dev libvorbis-dev libdbus-1-dev libpipewire-0.3-dev libxcursor-dev libxss-dev libudev-dev libwayland-dev libxkbcommon-dev libegl1-mesa-dev libgles2-mesa-dev libdecor-0-dev libjack-dev
+              ;;
+          esac
 
       - name: Install Libraries
         shell: bash
@@ -52,17 +69,204 @@ jobs:
           haxelib git hmm https://github.com/ShadowEngineTeam/hmm --skip-dependencies --quiet
           haxelib run hmm install --quiet
 
+      - name: Setup Emscripten
+        if: ${{ inputs.name == 'Emscripten' }}
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git ~/emsdk
+          ~/emsdk/emsdk install ${{ env.EMSDK_VERSION }}
+          ~/emsdk/emsdk activate ${{ env.EMSDK_VERSION }}
+          echo "EMSDK=$HOME/emsdk" >> $GITHUB_ENV
+          echo "$HOME/emsdk" >> $GITHUB_PATH
+          echo "$HOME/emsdk/upstream/emscripten" >> $GITHUB_PATH
+
+      - name: Setup Android NDK & SDK
+        if: ${{ inputs.name == 'Android' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          detect_host() {
+            local os arch libc="${NDK_LIBC:-gnu}"
+
+            case "$(uname -m | tr '[:upper:]' '[:lower:]')" in
+              x86_64|amd64)              arch=x86_64 ;;
+              i386|i486|i586|i686|x86)   arch=i686 ;;
+              aarch64|arm64)             arch=aarch64 ;;
+              armv7*|armv8l|armhf)       arch=armv7 ;;
+              *) echo "Unsupported arch: $(uname -m)" >&2; return 1 ;;
+            esac
+
+            case "$(uname -s)" in
+              Linux)
+                if [ "$(uname -o 2>/dev/null)" = "Android" ]; then os=android; else os=linux; fi ;;
+              Darwin) os=macos ;;
+              MINGW*|MSYS*|CYGWIN*) os=windows ;;
+              *) echo "Unsupported OS: $(uname -s)" >&2; return 1 ;;
+            esac
+
+            case "$os-$arch" in
+              linux-x86_64)    echo "x86_64-linux-$libc" ;;
+              linux-i686)      echo "x86-linux-$libc" ;;
+              linux-aarch64)   echo "aarch64-linux-$libc" ;;
+              linux-armv7)     echo "arm-linux-${libc}eabihf" ;;
+              android-x86_64)  echo "x86_64-linux-android" ;;
+              android-i686)    echo "i686-linux-android" ;;
+              android-aarch64) echo "aarch64-linux-android" ;;
+              android-armv7)   echo "armv7a-linux-androideabi" ;;
+              macos-x86_64)    echo "x86_64-apple-darwin" ;;
+              macos-aarch64)   echo "arm64-apple-darwin" ;;
+              windows-x86_64)  echo "x86_64-w64-mingw32" ;;
+              windows-i686)    echo "i686-w64-mingw32" ;;
+              windows-aarch64) echo "aarch64-w64-mingw32" ;;
+              *) echo "No NDK variant for $os-$arch" >&2; return 1 ;;
+            esac
+          }
+
+          HOST="${ANDROID_HOST:-$(detect_host)}"
+          case "$HOST" in *w64-mingw32) EXT=7z ;; *) EXT=tar.xz ;; esac
+
+          BASE=https://github.com/HomuHomu833
+          NDK_URL="$BASE/android-ndk-custom/releases/download/${NDK_TAG}/android-ndk-${NDK_TAG}${NDK_VERSION}-${HOST}.${EXT}"
+          SDK_URL="$BASE/android-sdk-custom/releases/download/${SDK_VERSION}/android-sdk-${HOST}.${EXT}"
+
+          ROOT="$HOME/android"
+          mkdir -p "$ROOT/ndk" "$ROOT/sdk"
+
+          download_and_extract() {
+            local name="$1"
+            local url="$2"
+            local destination="$ROOT/$name"
+            local archive="$RUNNER_TEMP/$name.$EXT"
+            local extract="$RUNNER_TEMP/$name-extract"
+
+            curl -fsSL --retry 3 -o "$archive" "$url"
+
+            if [ "$EXT" = "7z" ]; then
+              mkdir -p "$extract"
+              7z x -y "-o$extract" "$archive" > /dev/null
+
+              local -a entries=("$extract"/*)
+              if [ "${#entries[@]}" -ne 1 ] || [ ! -d "${entries[0]}" ]; then
+                echo "Unexpected $name archive structure" >&2
+                return 1
+              fi
+
+              cp -a "${entries[0]}/." "$destination/"
+            else
+              tar -xJf "$archive" -C "$destination" --strip-components=1
+            fi
+
+            rm -rf "$archive" "$extract"
+          }
+
+          download_and_extract ndk "$NDK_URL"
+          download_and_extract sdk "$SDK_URL"
+
+          # windows runners need native-style paths
+          if command -v cygpath >/dev/null 2>&1; then
+            ROOT="$(cygpath -m "$ROOT")"
+          fi
+
+          {
+            echo "ANDROID_HOME=$ROOT/sdk"
+            echo "ANDROID_NDK_HOME=$ROOT/ndk"
+          } >> "$GITHUB_ENV"
+
+      - name: Configure Android
+        if: ${{ inputs.name == 'Android' }}
+        run: |
+          haxelib run lime config ANDROID_SDK $ANDROID_HOME
+          haxelib run lime config ANDROID_NDK_ROOT $ANDROID_NDK_HOME
+          haxelib run lime config JAVA_HOME $JAVA_HOME_25_arm64
+          haxelib run lime config ANDROID_SETUP true
+
+      - name: Set Up Clang
+        if: ${{ startsWith(inputs.name, 'Linux') }}
+        shell: bash
+        run: |
+          case "${{ inputs.name }}" in
+            "Linux ARMV7") TARGET=" --target=armv7-linux-gnueabihf" ;;
+            "Linux i686") TARGET=" --target=i686-linux-gnu" ;;
+            *) TARGET="" ;;
+          esac
+          {
+            echo "CC=clang-23$TARGET"
+            echo "CXX=clang++-23$TARGET"
+            echo "HXCPP_USE_LD=lld-23"
+          } >> "$GITHUB_ENV"
+
       - name: Rebuild Lime
         shell: bash
-        run: haxelib run lime rebuild ${{ matrix.target }} ${{ matrix.rebuild }}
+        run: |
+          case "${{ inputs.name }}" in
+            "Windows i686") haxelib run lime rebuild windows -32 -release -nocffi -D HXCPP_OPTIMIZE_LINK ;;
+            "Windows x86_64") haxelib run lime rebuild windows -64 -release -nocffi -D HXCPP_OPTIMIZE_LINK ;;
+            "Windows ARM64") haxelib run lime rebuild windows -arm64 -release -D HXCPP_ARM64 -D HXCPP_OPTIMIZE_LINK ;;
+            "Linux i686") haxelib run lime rebuild linux -32 -release -D HXCPP_M32 -D HXCPP_LTO_THIN ;;
+            "Linux x86_64") haxelib run lime rebuild linux -64 -release -D HXCPP_M64 -D HXCPP_LTO_THIN ;;
+            "Linux ARMV7") haxelib run lime rebuild linux -armv7 -release -D HXCPP_ARMV7 -D HXCPP_LTO_THIN ;;
+            "Linux ARM64") haxelib run lime rebuild linux -arm64 -release -D HXCPP_ARM64 -D HXCPP_LTO_THIN ;;
+            "Android")
+              [[ "${{ inputs.buildArgs }}" == *ONLY_ARM64* ]] || haxelib run lime rebuild android -release -ONLY_ARMV7 -D HXCPP_LTO_THIN
+              haxelib run lime rebuild android -release -ONLY_ARM64 -D HXCPP_LTO_THIN
+              ;;
+            "iOS") haxelib run lime rebuild ios -arm64 -release -D HXCPP_ARM64 -D HXCPP_LTO_THIN ;;
+            "iOS (Simulator)") haxelib run lime rebuild ios -arm64 -simulator -release -D HXCPP_ARM64 -D HXCPP_LTO_THIN ;;
+            "macOS x86_64") haxelib run lime rebuild mac -64 -release -D HXCPP_M64 -D HXCPP_LTO_THIN ;;
+            "macOS ARM64") haxelib run lime rebuild mac -arm64 -release -D HXCPP_ARM64 -D HXCPP_LTO_THIN ;;
+            "Emscripten") haxelib run lime rebuild webassembly -release -nocffi ;;
+          esac
 
       - name: Compile
         shell: bash
-        run: haxelib run lime build ${{ matrix.target }} ${{ matrix.build }}
+        run: haxelib run lime build ${{ inputs.buildArgs }}
+
+      - name: Make IPA
+        if: startsWith(inputs.name, 'iOS')
+        shell: bash
+        run: |
+          # https://github.com/actions/runner-images/issues/14232
+          brew trust aws/tap
+
+          brew install ldid
+          for config in Debug-iphoneos Debug-iphonesimulator Release-iphoneos Release-iphonesimulator; do
+            if [ ! -d "export/ios/build/$config" ]; then
+              continue
+            fi
+            cd "export/ios/build/$config/${{ env.PROJECT_NAME }}.app"
+            if [ -d Frameworks ]; then
+              for fw in Frameworks/*.framework; do
+                name=$(basename "$fw" .framework)
+                if [ -f "$fw/$name" ]; then
+                  ldid -S "$fw/$name"
+                fi
+              done
+            fi
+            ldid -S../../../${{ env.PROJECT_NAME }}/${{ env.PROJECT_NAME }}.entitlements ${{ env.PROJECT_NAME }}
+            if [ -d Frameworks ]; then
+              for fw in Frameworks/*.framework; do
+                name=$(basename "$fw" .framework)
+                if [ -f "$fw/$name" ]; then
+                  echo "== entitlements: $name =="
+                  ldid -e "$fw/$name"
+                  echo "========================="
+                fi
+              done
+            fi
+            echo "== entitlements: ${{ env.PROJECT_NAME }} =="
+            ldid -e ${{ env.PROJECT_NAME }}
+            echo "========================="
+            cd ..
+            mkdir Payload
+            mv ${{ env.PROJECT_NAME }}.app Payload
+            zip -r ${{ env.PROJECT_NAME }}.ipa Payload
+            rm -rf Payload
+            cd ../../../../../..
+          done
 
       - name: Upload Artifact
         uses: actions/upload-artifact@main
         with:
-          name: Ladder-${{ matrix.name }}
-          path: export/${{ matrix.target }}/bin
+          name: ${{ inputs.artifactName }}
+          path: ${{ inputs.artifactPath }}
           if-no-files-found: error
