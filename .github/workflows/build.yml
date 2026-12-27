@@ -180,7 +180,7 @@ jobs:
           haxelib run lime config JAVA_HOME $JAVA_HOME_25_arm64
           haxelib run lime config ANDROID_SETUP true
 
-      - name: Set Up Clang
+      - name: Setup Clang
         if: ${{ startsWith(inputs.name, 'Linux') }}
         shell: bash
         run: |
