@@ -263,11 +263,12 @@ class LadderState extends FlxState
 			setPaused(true);
 	}
 
+	/** On phones and the web, only after a click of a real one. **/
+	static var usesMouse:Bool = #if desktop true #else false #end;
+
 	static function lockMouse(value:Bool):Void
 	{
-		#if !mobile
-		FlxG.stage.window.mouseLock = value;
-		#end
+		FlxG.stage.window.mouseLock = value && usesMouse;
 		FlxG.mouse.visible = false;
 	}
 
@@ -318,7 +319,7 @@ class LadderState extends FlxState
 
 	function look(x:Float, y:Float):Void
 	{
-		if (FlxG.stage.window.mouseLock)
+		if (FlxG.stage.window.mouseLock && touches() == 0)
 			turn(x, y, 0.15);
 	}
 
@@ -382,10 +383,9 @@ class LadderState extends FlxState
 			hud.visible = captions.visible = !hud.visible;
 		if (FlxG.keys.justPressed.F3)
 			BGFX.setDebug((debugStats = !debugStats) ? BGFX.DEBUG_STATS : 0);
-		#if !mobile
-		if (FlxG.mouse.justPressed && over == null)
-			FlxG.stage.window.mouseLock = true;
-		#end
+		// Fingers click too
+		if (FlxG.mouse.justPressed && over == null && FlxG.touches.list.length == 0)
+			FlxG.stage.window.mouseLock = usesMouse = true;
 
 		clock += elapsed;
 		final pull:Float = Peak.pull(ticks);
