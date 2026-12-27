@@ -1,0 +1,158 @@
+#version 150
+
+uniform sampler2D CloudSampler;
+uniform sampler2D CurtainSampler;
+uniform sampler2D WispSampler;
+uniform sampler2D FlameSampler;
+
+uniform mat4 InvProjMat;
+uniform mat4 InvViewMat;
+uniform vec3 CamPos;
+uniform vec2 Axis;
+uniform float Clock;
+uniform float Climb;
+uniform float RiftDist;
+uniform float Speed;
+
+in vec2 texCoord;
+
+out vec4 fragColor;
+
+const float TAU = 6.2831853;
+
+const vec3 DEEP = vec3(0.004, 0.03, 0.04);
+const vec3 TEAL = vec3(0.02, 0.2, 0.24);
+const vec3 CYAN = vec3(0.16, 0.82, 0.93);
+const vec3 FOAM = vec3(0.82, 1.0, 1.0);
+
+const vec2 TEAR = vec2(42.0, 8.0);
+const float TEAR_TURN = 0.6;
+const float CURTAIN = 90.0;
+
+vec3 ramp(float x) {
+    x = clamp(x, 0.0, 1.0);
+    vec3 c = mix(DEEP, TEAL, smoothstep(0.0, 0.35, x));
+    c = mix(c, CYAN, smoothstep(0.3, 0.72, x));
+    return mix(c, FOAM, smoothstep(0.7, 1.0, x));
+}
+
+float riftLight(float h) {
+    return clamp(h / max(RiftDist, 1.0), 0.0, 1.0);
+}
+
+vec3 haze(vec3 rd) {
+    vec3 c = mix(DEEP * 0.5, TEAL * 0.55, smoothstep(-0.9, 0.35, rd.y));
+    float up = max(rd.y, 0.0);
+    float near = clamp(1.0 - RiftDist / 320.0, 0.0, 1.0);
+    c += CYAN * pow(up, 3.0) * (0.25 + 0.5 * near);
+    c += FOAM * pow(up, 24.0 - 16.0 * near) * (0.5 + near);
+    return c;
+}
+
+vec4 layer(vec3 ro, vec3 rd, float radius, float repeats, float spin, vec2 seed, float tRift, out float t) {
+    vec2 o = ro.xz;
+    vec2 d = rd.xz;
+    float a = max(dot(d, d), 1e-5);
+    float b = dot(o, d);
+    float c = dot(o, o) - radius * radius;
+    t = (-b + sqrt(max(b * b - a * c, 0.0))) / a;
+    if (t > tRift) return vec4(0.0);
+    vec3 p = ro + rd * t;
+    float h = p.y;
+    float y = Climb + h;
+    float ang = atan(p.z, p.x) + Clock * spin + y * 0.0035;
+    float circ = TAU * radius / repeats;
+    float stretch = 1.0 + Speed * 0.35;
+    vec2 uv = vec2(ang / TAU * repeats, y / (circ * stretch)) + seed;
+
+    float detail = 1.0 - smoothstep(40.0, 200.0, abs(h));
+    vec4 big = texture(CloudSampler, uv);
+    vec4 fine = texture(CloudSampler, uv * 2.0 + vec2(0.31, Clock * 0.012));
+    float above = texture(CloudSampler, uv * 2.0 + vec2(0.31, Clock * 0.012 + 0.012)).r;
+    float dens = big.g * 0.7 + mix(0.45, fine.r, detail) * 0.55 - 0.18;
+    float lining = clamp((fine.r - above) * 5.0, 0.0, 1.0) * detail;
+
+    float lit = riftLight(h);
+    float under = clamp(-h / 140.0, 0.0, 1.0);
+    vec3 col = ramp(dens * (0.75 + lit * 0.7) - under * 0.35);
+    col += FOAM * lining * (0.15 + lit * 0.55);
+    float fil = texture(CloudSampler, uv * vec2(3.0, 1.5) + vec2(0.0, Clock * 0.05 + Speed * Clock * 0.02)).b;
+    col += CYAN * fil * fil * (0.6 + lit * 1.2) * detail;
+
+    float drop = RiftDist - h;
+    if (drop > 0.0 && drop < CURTAIN) {
+        float v = drop / CURTAIN;
+        float cur = texture(CurtainSampler, vec2(ang / TAU * repeats * 0.5, v * 0.9 + 0.05)).r;
+        col += mix(CYAN, FOAM, 0.5) * smoothstep(0.45, 0.95, cur) * (1.0 - v) * 1.4;
+    }
+
+    float alpha = smoothstep(0.22, 0.62, dens) * mix(0.55, 1.0, detail);
+    float fade = 1.0 - exp(-t * 0.0045);
+    col = mix(col, haze(rd), fade * 0.85);
+    return vec4(col, alpha);
+}
+
+vec3 riftPlane(vec3 ro, vec3 rd, float t) {
+    vec2 q = ro.xz + rd.xz * t;
+    float cs = cos(TEAR_TURN);
+    float sn = sin(TEAR_TURN);
+    vec2 tq = vec2(cs * q.x - sn * q.y, sn * q.x + cs * q.y);
+    float pr = length(q);
+    float pa = atan(q.y, q.x);
+
+    float swirl = pa + 7.0 / (pr * 0.05 + 0.5) - Clock * 0.3;
+    vec2 wuv = vec2(swirl / TAU * 3.0, log(pr + 1.0) * 0.8 - Clock * 0.1);
+    float dens = texture(CloudSampler, wuv).r * 0.6 + texture(CloudSampler, wuv * vec2(1.0, 0.5) + 0.3).g * 0.6 - 0.1;
+    float fil = texture(CloudSampler, wuv * vec2(2.0, 1.5) + vec2(0.0, -Clock * 0.15)).b;
+
+    float rough = texture(FlameSampler, tq * 0.018 + vec2(Clock * 0.04, -Clock * 0.07)).r;
+    float r = length(tq / TEAR) + (rough - 0.5) * 0.6;
+    float glow = exp(-max(r - 1.0, 0.0) * 0.8);
+    float core = 1.0 - smoothstep(0.62, 0.98, r);
+    float rim = smoothstep(1.3, 0.97, r) * (1.0 - core);
+    float lip = smoothstep(1.0, 1.08, r) * smoothstep(1.7, 1.1, r);
+    float ta = atan(tq.y / TEAR.y, tq.x / TEAR.x);
+    float wisp = texture(WispSampler, vec2(ta / TAU * 4.0, r * 0.35 - Clock * 0.55)).r;
+    float spikes = texture(CloudSampler, vec2(ta / TAU * 5.0, Clock * 0.015)).g;
+    spikes = pow(spikes, 3.0) * glow * smoothstep(0.9, 1.6, r);
+
+    vec3 col = ramp(dens * (0.5 + glow * 0.75)) * (1.0 - lip * 0.55);
+    col += CYAN * fil * (0.35 + glow * 0.8);
+    col += mix(CYAN, FOAM, 0.6) * spikes * 1.8;
+    col += (CYAN * 1.2 + FOAM * 0.35) * rim * (0.35 + wisp * 1.5);
+    vec2 inner = tq / TEAR;
+    float veins = texture(CloudSampler, inner * vec2(0.6, 1.4) + vec2(Clock * 0.05, -Clock * 0.11)).b;
+    float swell = texture(CloudSampler, inner * 0.4 - vec2(Clock * 0.02, Clock * 0.04)).g;
+    vec3 beyond = mix(CYAN * 1.15, FOAM * 1.1, smoothstep(0.25, 0.75, swell + r * 0.3)) + FOAM * veins * 0.8;
+    col = mix(col, beyond, core);
+    float fade = 1.0 - exp(-t * 0.0025);
+    return mix(col, haze(rd), fade * 0.5 * (1.0 - core));
+}
+
+vec3 background(vec3 ro, vec3 rd) {
+    float tRift = rd.y > 0.0005 ? RiftDist / rd.y : 1e9;
+    vec3 col = vec3(0.0);
+    float acc = 0.0;
+    float t;
+    vec4 l0 = layer(ro, rd, 11.0, 2.0, 0.035, vec2(0.0), tRift, t);
+    col += (1.0 - acc) * l0.a * l0.rgb * 0.85;
+    acc += (1.0 - acc) * l0.a * 0.85;
+    vec4 l1 = layer(ro, rd, 20.0, 3.0, -0.022, vec2(0.41, 0.17), tRift, t);
+    col += (1.0 - acc) * l1.a * l1.rgb;
+    acc += (1.0 - acc) * l1.a;
+    vec4 l2 = layer(ro, rd, 38.0, 4.0, 0.015, vec2(0.73, 0.59), tRift, t);
+    col += (1.0 - acc) * l2.a * l2.rgb;
+    acc += (1.0 - acc) * l2.a;
+    vec4 l3 = layer(ro, rd, 75.0, 6.0, -0.009, vec2(0.13, 0.88), tRift, t);
+    col += (1.0 - acc) * l3.a * l3.rgb;
+    acc += (1.0 - acc) * l3.a;
+    vec3 back = tRift < 1e8 ? riftPlane(ro, rd, tRift) : haze(rd);
+    return col + (1.0 - acc) * back;
+}
+
+void main() {
+    vec4 clip = InvProjMat * vec4(texCoord * 2.0 - 1.0, 1.0, 1.0);
+    vec3 rd = normalize((InvViewMat * vec4(normalize(clip.xyz / clip.w), 0.0)).xyz);
+    vec3 ro = vec3(CamPos.x - Axis.x, 0.0, CamPos.z - Axis.y);
+    fragColor = vec4(background(ro, rd), 1.0);
+}

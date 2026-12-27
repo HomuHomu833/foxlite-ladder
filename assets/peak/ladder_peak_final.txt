@@ -1,0 +1,58 @@
+#version 150
+
+uniform sampler2D DiffuseSampler;
+uniform sampler2D BloomSampler;
+uniform sampler2D WideSampler;
+uniform sampler2D RaySampler;
+
+uniform vec2 OutSize;
+uniform float Bloom;
+uniform float Aberration;
+uniform float Vignette;
+uniform float Flash;
+uniform float Grade;
+uniform float Clock;
+
+in vec2 texCoord;
+
+out vec4 fragColor;
+
+const vec3 DEEP = vec3(0.004, 0.03, 0.04);
+const vec3 TEAL = vec3(0.02, 0.2, 0.24);
+const vec3 CYAN = vec3(0.16, 0.82, 0.93);
+const vec3 FOAM = vec3(0.82, 1.0, 1.0);
+
+vec3 ramp(float x) {
+    x = clamp(x, 0.0, 1.0);
+    vec3 c = mix(DEEP, TEAL, smoothstep(0.0, 0.35, x));
+    c = mix(c, CYAN, smoothstep(0.3, 0.72, x));
+    return mix(c, FOAM, smoothstep(0.7, 1.0, x));
+}
+
+void main() {
+    vec2 centered = texCoord - 0.5;
+    float r2 = dot(centered, centered);
+    vec2 shift = centered * r2 * Aberration * 0.06;
+    vec3 col;
+    col.r = texture(DiffuseSampler, texCoord + shift).r;
+    col.g = texture(DiffuseSampler, texCoord).g;
+    col.b = texture(DiffuseSampler, texCoord - shift).b;
+
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(col, ramp(lum * 1.6 + 0.04), Grade * 0.3);
+
+    vec3 glow = texture(BloomSampler, texCoord).rgb * 0.8 + texture(WideSampler, texCoord).rgb * 1.1;
+    vec3 rays = texture(RaySampler, texCoord).rgb;
+    col += (glow * Bloom + rays) * mix(vec3(1.0), CYAN * 1.15 + 0.1, 0.35);
+    col = mix(min(col, vec3(1.0)), 1.0 - exp(-col * 1.6), Grade);
+
+    float vig = smoothstep(0.85, 0.2, r2 * 2.2);
+    col = mix(DEEP * 0.4, col, mix(1.0, vig, Vignette));
+
+    float grain = fract(sin(dot(gl_FragCoord.xy + fract(Clock) * 91.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    col += grain * 0.025 * Grade;
+
+    col = mix(col, FOAM * 1.05, clamp(Flash, 0.0, 1.0));
+
+    fragColor = vec4(col, 1.0);
+}

@@ -1,0 +1,53 @@
+#version 150
+
+uniform sampler2D Sampler0;
+uniform sampler2D Sampler1;
+
+uniform float PeakTime;
+uniform float Glow;
+
+in vec2 uv;
+in vec4 tint;
+in float dist;
+
+out vec4 fragColor;
+
+const vec3 DEEP = vec3(0.004, 0.03, 0.04);
+const vec3 TEAL = vec3(0.02, 0.2, 0.24);
+const vec3 CYAN = vec3(0.16, 0.82, 0.93);
+const vec3 FOAM = vec3(0.82, 1.0, 1.0);
+
+vec3 ramp(float x) {
+    x = clamp(x, 0.0, 1.0);
+    vec3 c = mix(DEEP, TEAL, smoothstep(0.0, 0.35, x));
+    c = mix(c, CYAN, smoothstep(0.3, 0.72, x));
+    return mix(c, FOAM, smoothstep(0.7, 1.0, x));
+}
+
+void main() {
+    if (tint.r > 0.5) {
+        vec2 p = uv * 2.0 - 1.0;
+        float g = exp(-dot(p, p) * 3.5);
+        fragColor = vec4(mix(CYAN, FOAM, 0.55) * g * tint.g * tint.a, 0.0);
+        return;
+    }
+    vec4 tex = texture(Sampler0, vec2(uv.x, fract(uv.y)));
+    if (tex.a < 0.1) discard;
+    float lum = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
+    vec3 col = ramp(lum * 0.75 + 0.04) * (0.6 + tint.b * 0.5);
+    float edge = 1.0 - smoothstep(0.08, 0.2, min(uv.x, 1.0 - uv.x));
+    col += CYAN * edge * (0.25 + tint.b * 0.6) * Glow;
+
+    float ca = min(texture(Sampler1, vec2(uv.x * 0.25, uv.y * 0.08) + PeakTime * vec2(0.013, 0.021)).a,
+                   texture(Sampler1, vec2(uv.x * 0.3 + 0.4, uv.y * 0.1) - PeakTime * vec2(0.017, 0.009)).a);
+    col += mix(CYAN, FOAM, 0.4) * smoothstep(0.8, 0.97, ca) * 0.5;
+
+    float pulse = pow(fract(-uv.y * 0.045 + PeakTime * 0.42), 10.0);
+    float pulse2 = pow(fract(-uv.y * 0.11 + PeakTime * 0.9 + 0.37), 24.0);
+    col += mix(CYAN, FOAM, 0.6) * (pulse * 0.8 + pulse2 * 0.45) * Glow;
+
+    float far = smoothstep(16.0, 85.0, dist);
+    col = mix(col, TEAL * 0.9 + CYAN * 0.25, far * 0.75);
+    float alpha = tint.a * (1.0 - smoothstep(70.0, 150.0, dist) * 0.85);
+    fragColor = vec4(col * alpha, alpha);
+}

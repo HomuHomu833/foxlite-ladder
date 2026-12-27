@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<project>
+	<meta title="Ladder" package="test.ladder" version="1.0.0" company="test" />
+	<app main="Main" file="Ladder" path="export" />
+	<window width="1280" height="720" fps="0" fullscreen="false" allow-high-dpi="true" background="#000000" hardware="true" vsync="true" />
+	<window orientation="landscape" if="mobile" />
+	<source path="source" />
+	<assets path="assets" />
+	<haxelib name="openfl" />
+	<haxelib name="flixel" />
+	<haxelib name="foxlite" />
+	<haxedef name="HXCPP_CHECK_POINTER" />
+	<haxedef name="HXCPP_STACK_TRACE" />
+	<haxedef name="FLX_NO_DEBUG" />
+	<haxedef name="FLX_NO_FOCUS_LOST_SCREEN" />
+	<haxedef name="FLX_NO_SOUND_TRAY" />
+	<haxeflag name="--dce" value="full" />
+</project>

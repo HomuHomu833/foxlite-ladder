@@ -1,0 +1,68 @@
+name: Build
+
+on:
+  workflow_dispatch:
+
+env:
+  HAXE_VERSION: 4.3.7
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-2025
+            target: windows
+            rebuild: -64 -release -nocffi -D HXCPP_OPTIMIZE_LINK
+            build: -64 -D HXCPP_M64
+          - name: Linux
+            os: ubuntu-22.04
+            target: linux
+            rebuild: -64 -release -D HXCPP_M64 -D HXCPP_LTO_THIN
+            build: -64 -D HXCPP_M64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@main
+
+      - name: Setup Haxe
+        uses: ShadowEngineTeam/setup-haxe@main
+        with:
+          haxe-version: ${{ env.HAXE_VERSION }}
+
+      - name: Install Dependencies for Linux
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
+          echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-23 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt update
+          sudo apt install -y clang-23 lld-23 gcc-12 g++-12 libdrm-dev libgl1-mesa-dev libglu1-mesa-dev libpulse-dev libasound2-dev libx11-dev libxext-dev libxi-dev libxrandr-dev libxinerama-dev libpng-dev libturbojpeg-dev libuv1-dev libvorbis-dev libdbus-1-dev libpipewire-0.3-dev libxcursor-dev libxss-dev libudev-dev libwayland-dev libxkbcommon-dev libegl1-mesa-dev libgles2-mesa-dev libdecor-0-dev libjack-dev
+          {
+            echo "CC=clang-23"
+            echo "CXX=clang++-23"
+            echo "HXCPP_USE_LD=lld-23"
+          } >> "$GITHUB_ENV"
+
+      - name: Install Libraries
+        shell: bash
+        run: |
+          haxelib git hmm https://github.com/ShadowEngineTeam/hmm --skip-dependencies --quiet
+          haxelib run hmm install --quiet
+
+      - name: Rebuild Lime
+        shell: bash
+        run: haxelib run lime rebuild ${{ matrix.target }} ${{ matrix.rebuild }}
+
+      - name: Compile
+        shell: bash
+        run: haxelib run lime build ${{ matrix.target }} ${{ matrix.build }}
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@main
+        with:
+          name: Ladder-${{ matrix.name }}
+          path: export/${{ matrix.target }}/bin
+          if-no-files-found: error
