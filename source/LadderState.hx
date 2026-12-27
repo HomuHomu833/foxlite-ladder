@@ -25,6 +25,9 @@ enum abstract View(Int) from Int to Int
 	var FRONT = 2;
 }
 
+#if emscripten
+@:cppFileCode('#include <emscripten/html5.h>')
+#end
 class LadderState extends FlxState
 {
 	static inline final TICK:Float = 0.05;
@@ -262,11 +265,22 @@ class LadderState extends FlxState
 
 	static function lockMouse(value:Bool):Void
 	{
-		#if desktop
+		#if !mobile
 		FlxG.stage.window.mouseLock = value;
 		#end
 		FlxG.mouse.visible = false;
 	}
+
+	#if emscripten
+	var hadMouse:Bool = false;
+
+	@:functionCode('
+		EmscriptenPointerlockChangeEvent state;
+		return emscripten_get_pointerlock_status(&state) == EMSCRIPTEN_RESULT_SUCCESS && state.isActive;
+	')
+	static function holdsMouse():Bool
+		return false;
+	#end
 
 	/** Where it was in the last menu, from 0 to 1. **/
 	static var mouseX:Float = 0.5;
@@ -342,6 +356,13 @@ class LadderState extends FlxState
 			FlxG.fullscreen = !FlxG.fullscreen;
 		if (FlxG.keys.justPressed.ESCAPE && over == null && flooded < 0)
 			setPaused(!pause.visible);
+		#if emscripten
+		// The browser takes the mouse back with Escape, and the game doesn't get that key
+		final held:Bool = holdsMouse();
+		if (hadMouse && !held && !pause.visible && over == null && flooded < 0)
+			setPaused(true);
+		hadMouse = held;
+		#end
 		if (pause.visible)
 		{
 			pause.update(elapsed);
@@ -361,7 +382,7 @@ class LadderState extends FlxState
 			hud.visible = captions.visible = !hud.visible;
 		if (FlxG.keys.justPressed.F3)
 			BGFX.setDebug((debugStats = !debugStats) ? BGFX.DEBUG_STATS : 0);
-		#if desktop
+		#if !mobile
 		if (FlxG.mouse.justPressed && over == null)
 			FlxG.stage.window.mouseLock = true;
 		#end
@@ -431,7 +452,7 @@ class LadderState extends FlxState
 		final keys = FlxG.keys;
 		final up:Bool = demo && !demoStands || touches() > 0;
 		final fly:Bool = demo && !demoStands || keys.pressed.SPACE;
-		final sprint:Bool = demoSprint || !demo && (keys.pressed.CONTROL || touches() >= 2);
+		final sprint:Bool = demoSprint || !demo && (keys.pressed.CONTROL #if web || keys.pressed.R /* Ctrl+W closes the tab */ #end || touches() >= 2);
 		// It holds on until the first step
 		started = started || demo || up || keys.anyPressed([W, A, S, D, UP, LEFT, DOWN, RIGHT, SPACE]);
 		peak.tick(walker.y, clock);
