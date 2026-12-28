@@ -25,9 +25,6 @@ enum abstract View(Int) from Int to Int
 	var FRONT = 2;
 }
 
-#if emscripten
-@:cppFileCode('#include <emscripten/html5.h>')
-#end
 class LadderState extends FlxState
 {
 	static inline final TICK:Float = 0.05;
@@ -257,7 +254,7 @@ class LadderState extends FlxState
 		else
 			lockMouse(true);
 
-		FlxG.stage.window.onMouseMoveRelative.add(look);
+		FlxG.mouse.onLockLost.add(onLockLost);
 		updateWorld(0);
 		if (wasPaused)
 			setPaused(true);
@@ -268,20 +265,9 @@ class LadderState extends FlxState
 
 	static function lockMouse(value:Bool):Void
 	{
-		FlxG.stage.window.mouseLock = value && usesMouse;
+		FlxG.mouse.locked = value && usesMouse;
 		FlxG.mouse.visible = false;
 	}
-
-	#if emscripten
-	var hadMouse:Bool = false;
-
-	@:functionCode('
-		EmscriptenPointerlockChangeEvent state;
-		return emscripten_get_pointerlock_status(&state) == EMSCRIPTEN_RESULT_SUCCESS && state.isActive;
-	')
-	static function holdsMouse():Bool
-		return false;
-	#end
 
 	/** Where it was in the last menu, from 0 to 1. **/
 	static var mouseX:Float = 0.5;
@@ -317,10 +303,11 @@ class LadderState extends FlxState
 			FlxG.sound.resume();
 	}
 
-	function look(x:Float, y:Float):Void
+	/** The window lost its focus, or the browser took the mouse back with Escape. **/
+	function onLockLost():Void
 	{
-		if (FlxG.stage.window.mouseLock && touches() == 0)
-			turn(x, y, 0.15);
+		if (!pause.visible && over == null && flooded < 0)
+			setPaused(true);
 	}
 
 	function turn(x:Float, y:Float, speed:Float):Void
@@ -357,13 +344,6 @@ class LadderState extends FlxState
 			FlxG.fullscreen = !FlxG.fullscreen;
 		if (FlxG.keys.justPressed.ESCAPE && over == null && flooded < 0)
 			setPaused(!pause.visible);
-		#if emscripten
-		// The browser takes the mouse back with Escape, and the game doesn't get that key
-		final held:Bool = holdsMouse();
-		if (hadMouse && !held && !pause.visible && over == null && flooded < 0)
-			setPaused(true);
-		hadMouse = held;
-		#end
 		if (pause.visible)
 		{
 			pause.update(elapsed);
@@ -379,13 +359,15 @@ class LadderState extends FlxState
 		final finger:Null<FlxTouch> = FlxG.touches.getFirst();
 		if (finger != null && !finger.justPressed && lastTouches == 1)
 			turn(finger.deltaViewX, finger.deltaViewY, 0.12 * 1080 / FlxG.height);
+		if (FlxG.mouse.locked)
+			turn(FlxG.mouse.movementX, FlxG.mouse.movementY, 0.15);
 		if (playing && FlxG.keys.justPressed.F1)
 			hud.visible = captions.visible = !hud.visible;
 		if (FlxG.keys.justPressed.F3)
 			BGFX.setDebug((debugStats = !debugStats) ? BGFX.DEBUG_STATS : 0);
 		// Fingers click too
 		if (FlxG.mouse.justPressed && over == null && FlxG.touches.list.length == 0)
-			FlxG.stage.window.mouseLock = usesMouse = true;
+			FlxG.mouse.locked = usesMouse = true;
 
 		clock += elapsed;
 		final pull:Float = Peak.pull(ticks);
@@ -738,7 +720,7 @@ class LadderState extends FlxState
 
 	override function destroy():Void
 	{
-		FlxG.stage.window.onMouseMoveRelative.remove(look);
+		FlxG.mouse.onLockLost.remove(onLockLost);
 		super.destroy();
 	}
 }
