@@ -3,43 +3,43 @@
     {
       "name": "lime",
       "type": "git",
-      "ref": "f8e36e9cd43e16d9c12c44e0c3ceedc355947609",
+      "ref": null,
       "url": "https://github.com/ShadowEngineTeam/lime"
     },
     {
       "name": "openfl",
       "type": "git",
-      "ref": "95e59a2700a3d8ea0d356a01a28cf887514eaecb",
+      "ref": null,
       "url": "https://github.com/ShadowEngineTeam/openfl"
     },
     {
       "name": "flixel",
       "type": "git",
-      "ref": "c627e429541a50969d2e4114baa44988e883c42d",
+      "ref": null,
       "url": "https://github.com/ShadowEngineTeam/flixel"
     },
     {
       "name": "hxcpp",
       "type": "git",
-      "ref": "66190e15c9df097c6782da0cd0be228da31ceaba",
+      "ref": null,
       "url": "https://github.com/ShadowEngineTeam/libhxcpp"
     },
     {
       "name": "format",
       "type": "git",
-      "ref": "6e41f83987139febbb078ca5056c9c2f395e99d9",
+      "ref": null,
       "url": "https://github.com/HaxeFoundation/format"
     },
     {
       "name": "hxp",
       "type": "git",
-      "ref": "9019664c287ce1322abac47a7317515511cd21ff",
+      "ref": null,
       "url": "https://github.com/openfl/hxp"
     },
     {
       "name": "foxlite",
       "type": "git",
-      "ref": "199030c2470d9c09b560eaf17c749afad0949ba9",
+      "ref": null,
       "url": "https://github.com/ShadowEngineTeam/foxlite"
     }
   ]
