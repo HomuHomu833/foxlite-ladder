@@ -1,0 +1,71 @@
+#version 150
+
+uniform sampler2D DiffuseSampler;
+uniform vec2 InSize;
+uniform float BelowlandTime;
+
+in vec2 texCoord;
+
+out vec4 fragColor;
+
+// === Tunables — adjust to taste ============================================
+// All values are conservative; bump them up if the effect feels too quiet.
+
+// Horizontal scramble: baseline jitter strength, in pixels.
+const float SCRAMBLE_BASE = 1.5;
+
+// Peak displacement during a "spike" — rare bursts that draw the eye.
+const float SCRAMBLE_SPIKE_MAX = 3.0;
+
+// Group every N rows into one scanline so jitter doesn't look like ant trails.
+// 0.5 means each scanline is 2 pixels tall.
+const float SCANLINE_PIXEL_SIZE = 2.0;
+
+// How fast each scanline picks a new offset (Hz-ish). Higher = jitterier.
+const float SCRAMBLE_REFRESH_RATE = 48.0;
+
+// 0.0 = no desaturation, 1.0 = fully grayscale.
+const float DESATURATION = 0.18;
+
+// Blur kernel radius in pixels.
+const float BLUR_RADIUS = 0.7;
+
+// === Helpers ===============================================================
+
+float hash(float n) {
+    return fract(sin(n * 12.9898) * 43758.5453);
+}
+
+void main() {
+    vec2 uv = texCoord;
+
+    // ---- Horizontal scanline scramble ------------------------------------
+    float scanlineDensity = InSize.y / SCANLINE_PIXEL_SIZE;
+    float scanline = floor(uv.y * scanlineDensity);
+
+    // Time-quantize so each scanline holds its offset for a few frames
+    float timeStep = floor(BelowlandTime * SCRAMBLE_REFRESH_RATE);
+    float jitter = (hash(scanline * 1.7 + timeStep) - 0.5) * 2.0;
+
+    // Slow noise drives an "is this a spike frame" gate.
+    // smoothstep(0.93, 1.0, ...) means ~7% of frames are spikes.
+    float spikeRoll = hash(floor(BelowlandTime * 4.0) * 0.31 + 17.0);
+    float spike = smoothstep(0.93, 1.0, spikeRoll) * SCRAMBLE_SPIKE_MAX;
+
+    float strength = SCRAMBLE_BASE + spike;
+    uv.x += jitter * strength / InSize.x;
+
+    // ---- Slight blur (5-tap cross) ---------------------------------------
+    vec2 px = BLUR_RADIUS / InSize;
+    vec3 color  = texture(DiffuseSampler, uv).rgb                       * 0.44;
+         color += texture(DiffuseSampler, uv + vec2( px.x,  0.0)).rgb   * 0.14;
+         color += texture(DiffuseSampler, uv + vec2(-px.x,  0.0)).rgb   * 0.14;
+         color += texture(DiffuseSampler, uv + vec2( 0.0,   px.y)).rgb  * 0.14;
+         color += texture(DiffuseSampler, uv + vec2( 0.0,  -px.y)).rgb  * 0.14;
+
+    // ---- Desaturation toward perceptual luminance -------------------------
+    float luma = dot(color, vec3(0.299, 0.587, 0.114));
+    color = mix(color, vec3(luma), DESATURATION);
+
+    fragColor = vec4(color, 1.0);
+}

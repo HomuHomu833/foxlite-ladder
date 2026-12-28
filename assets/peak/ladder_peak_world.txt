@@ -1,0 +1,77 @@
+#version 150
+
+uniform sampler2D DiffuseSampler;
+uniform sampler2D DepthSampler;
+uniform sampler2D CloudSampler;
+uniform sampler2D WispSampler;
+uniform sampler2D BgSampler;
+
+uniform mat4 InvProjMat;
+uniform mat4 InvViewMat;
+uniform vec3 CamPos;
+uniform float Clock;
+uniform float Bleed;
+uniform float Dissolve;
+uniform float Reveal;
+uniform float FogStart;
+uniform float FogEnd;
+
+in vec2 texCoord;
+
+out vec4 fragColor;
+
+const vec3 DEEP = vec3(0.004, 0.03, 0.04);
+const vec3 TEAL = vec3(0.02, 0.2, 0.24);
+const vec3 CYAN = vec3(0.16, 0.82, 0.93);
+const vec3 FOAM = vec3(0.82, 1.0, 1.0);
+
+vec3 ramp(float x) {
+    x = clamp(x, 0.0, 1.0);
+    vec3 c = mix(DEEP, TEAL, smoothstep(0.0, 0.35, x));
+    c = mix(c, CYAN, smoothstep(0.3, 0.72, x));
+    return mix(c, FOAM, smoothstep(0.7, 1.0, x));
+}
+
+void main() {
+    vec3 scene = texture(DiffuseSampler, texCoord).rgb;
+    float depth = texture(DepthSampler, texCoord).r;
+    vec4 clip = InvProjMat * vec4(texCoord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec3 view = clip.xyz / clip.w;
+    vec3 bg = texture(BgSampler, texCoord).rgb;
+
+    if (depth >= 1.0) {
+        fragColor = vec4(mix(scene, bg, Reveal), 1.0);
+        return;
+    }
+
+    float dist = length(view);
+    vec3 world = (InvViewMat * vec4(view, 1.0)).xyz + CamPos;
+    float fog = smoothstep(FogStart, FogEnd, dist);
+
+    float lum = dot(scene, vec3(0.299, 0.587, 0.114));
+    vec3 col = mix(scene, ramp(lum * 1.7 + 0.05), Bleed * 0.9);
+
+    vec3 n = normalize(cross(dFdx(world), dFdy(world)));
+    vec2 face = abs(n.y) > 0.5 ? world.xz : (abs(n.x) > 0.5 ? world.zy : world.xy);
+    float ca = min(texture(CloudSampler, face * 0.09 + vec2(Clock * 0.021, Clock * 0.034)).a,
+                   texture(CloudSampler, face * 0.115 - vec2(Clock * 0.027, Clock * 0.016)).a);
+    float caustic = smoothstep(0.8, 0.97, ca);
+    col += mix(CYAN, FOAM, 0.4) * caustic * Bleed * 0.45 * (1.0 - fog);
+
+    col = mix(col, bg, fog * Reveal);
+
+    float noise = texture(CloudSampler, face * 0.11).r * 0.5 + texture(CloudSampler, face * 0.035 + 0.5).g * 0.6 - 0.05;
+    float shield = 1.0 - smoothstep(3.0, 26.0, dist);
+    float sweep = clamp((world.y - CamPos.y) / 50.0, -0.35, 0.6);
+    float thr = Dissolve * 1.5 - 0.45 + (fog * 0.3 + sweep - shield * 0.25) * (1.0 - Dissolve) - (1.0 - smoothstep(0.0, 0.25, Dissolve)) * 0.6;
+    float burn = thr - noise;
+    float gone = smoothstep(0.0, 0.025, burn);
+    float band = smoothstep(-0.11, 0.0, burn) * (1.0 - gone) * step(0.001, Dissolve);
+    float scorch = smoothstep(-0.2, -0.06, burn) * (1.0 - band) * (1.0 - gone) * step(0.001, Dissolve);
+    float flick = texture(WispSampler, face * 0.12 + vec2(0.0, -Clock * 0.45)).r;
+    col *= 1.0 - scorch * 0.6;
+    col = mix(col, bg, gone);
+    col += mix(CYAN * 1.4, FOAM * 1.2, flick * band) * band * band * (1.0 + flick * 1.6);
+
+    fragColor = vec4(col, 1.0);
+}

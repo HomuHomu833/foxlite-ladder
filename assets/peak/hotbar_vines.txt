@@ -1,0 +1,82 @@
+#version 150
+
+uniform float VineTime;
+uniform vec2 Size;
+uniform float Fade;
+
+in vec2 texCoord;
+
+out vec4 fragColor;
+
+const vec3 RAMP0 = vec3(16.0, 21.0, 14.0) / 255.0;
+const vec3 RAMP1 = vec3(30.0, 37.0, 26.0) / 255.0;
+const vec3 RAMP2 = vec3(47.0, 55.0, 40.0) / 255.0;
+const vec3 RAMP3 = vec3(56.0, 67.0, 49.0) / 255.0;
+const vec3 RAMP4 = vec3(61.0, 73.0, 54.0) / 255.0;
+const vec3 EDGE0 = vec3(8.0, 11.0, 6.0) / 255.0;
+const vec3 EDGE1 = vec3(12.0, 16.0, 10.0) / 255.0;
+const vec3 EDGE2 = vec3(29.0, 36.0, 25.0) / 255.0;
+const vec3 HALO0 = vec3(7.0, 10.0, 5.0) / 255.0;
+const vec3 HALO1 = vec3(10.0, 14.0, 8.0) / 255.0;
+const vec3 HALO2 = vec3(20.0, 26.0, 17.0) / 255.0;
+const float HALO = 0.16;
+const float CORE = 0.35;
+
+float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+mat2 Z(float n) {
+    return mat2(cos(n), -sin(n), sin(n), cos(n));
+}
+
+float field(vec2 c) {
+    float band = c.y / Size.y * 2.0;
+    float j = ceil(band);
+    vec2 u = vec2(fract(band) * 2.0 - 1.0, (c.x - Size.x * 0.5) / (Size.y * 0.3));
+    u.x *= 1.6;
+    float t = 99.0;
+    vec3 o = vec3(0.0, 0.0, -4.0);
+    vec3 d = vec3(u, 1.0);
+    for (float a = 5.0; a < 16.0; a++) {
+        vec2 s = Z(a * j) * vec2(cos(u.y * 3.0), sin(u.y * 2.0 + a + VineTime * 2.0)) * 1.4;
+        float D = 0.0;
+        for (int i = 0; i < 10; i++) {
+            vec3 p = o + D * d;
+            D += length(p.xz - s) - 0.25;
+        }
+        t = min(t, D);
+    }
+    t = 2.0 / (t * t);
+    float fadeLength = min(12.0, Size.x * 0.2);
+    float ends = smoothstep(0.0, fadeLength, c.x) * smoothstep(0.0, fadeLength, Size.x - c.x);
+    return clamp(t / (1.0 + t) / 0.3, 0.0, 1.0) * ends * Fade;
+}
+
+void main() {
+    vec2 c = floor(texCoord * Size) + 0.5;
+    float k = field(c);
+    if (k < HALO) discard;
+    float h = hash(c);
+    if (k < CORE) {
+        float f = (k - HALO) / (CORE - HALO) + (hash(c + 17.0) - 0.5) * 0.25;
+        float alpha = f < 0.2 ? 0.08 : f < 0.45 ? 0.22 : f < 0.7 ? 0.55 : 0.8;
+        vec3 halo = h < 0.5 ? HALO0 : h < 0.85 ? HALO1 : HALO2;
+        fragColor = vec4(halo, alpha);
+        return;
+    }
+    bool edge = field(c + vec2(1.0, 0.0)) < CORE || field(c - vec2(1.0, 0.0)) < CORE
+            || field(c + vec2(0.0, 1.0)) < CORE || field(c - vec2(0.0, 1.0)) < CORE;
+    vec3 col;
+    if (edge) {
+        col = h < 0.45 ? EDGE0 : h < 0.85 ? EDGE1 : EDGE2;
+    } else {
+        float level = clamp((k - CORE) / (1.0 - CORE), 0.0, 1.0) * 4.0;
+        if (level < 1.0) col = RAMP0;
+        else if (level < 2.0) col = RAMP1;
+        else if (level < 3.0) col = RAMP2;
+        else if (level < 3.6) col = RAMP3;
+        else col = RAMP4;
+    }
+    fragColor = vec4(col, 1.0);
+}
